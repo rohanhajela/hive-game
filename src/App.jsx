@@ -35,38 +35,39 @@ function Lobby({room,setRoom,setView,settings,setSettings,player,setPlayer}) {
 }
 
 function RoomLobby({room,setRoom,player}) {
-  const s=room.state, url=`${location.origin}${location.pathname}?room=${room.code}`;
-  const myColor=s.players.W?.id===player.id?"W":s.players.B?.id===player.id?"B":null;
+  const url=`${location.origin}${location.pathname}?room=${room.code}`;
+  const myColor=room.players?.W?.id===player.id?"W":room.players?.B?.id===player.id?"B":null;
+  const myReady=myColor ? !!room.players[myColor]?.ready : false;
   async function refresh(){ setRoom(await getRoom(room.code)); }
   useEffect(()=>subscribeRoom(room.code,setRoom),[room.code]);
   return <div className="app"><div className="panel stack">
     <h1>Room {room.code}</h1>
     <button className="btn" onClick={()=>navigator.clipboard.writeText(url)}>Copy invite link</button>
-    <div className="row"><span className="badge">White: {s.players.W?.name||"empty"}</span><span className="badge">Black: {s.players.B?.name||"empty"}</span></div>
+    <div className="row"><span className="badge">White: {room.players?.W?.name||"empty"}</span><span className="badge">Black: {room.players?.B?.name||"empty"}</span></div>
     <p className="muted">Choose color by joining the empty side. Ready starts the game once both players are ready.</p>
     <div className="row">
-      <button className="btn secondary" disabled={!!s.players.W && s.players.W.id!==player.id}>White</button>
-      <button className="btn secondary" disabled={!!s.players.B && s.players.B.id!==player.id}>Black</button>
+      <button className="btn secondary" disabled={!!room.players?.W && room.players.W.id!==player.id}>White</button>
+      <button className="btn secondary" disabled={!!room.players?.B && room.players.B.id!==player.id}>Black</button>
     </div>
-    <button className="btn" disabled={!myColor} onClick={async()=>setRoom(await setReady(room.code,player.id,!s.ready[myColor]))}>{s.ready[myColor]?"Unready":"Ready"}</button>
+    <button className="btn" disabled={!myColor} onClick={async()=>setRoom(await setReady(room.code,player.id,!myReady))}>{myReady?"Unready":"Ready"}</button>
     <button className="btn secondary" onClick={refresh}>Refresh</button>
-  </div><div className="panel stack"><h1>Players</h1><div>White ready: {String(s.ready.W)}</div><div>Black ready: {String(s.ready.B)}</div></div></div>
+  </div><div className="panel stack"><h1>Players</h1><div>White ready: {String(!!room.players?.W?.ready)}</div><div>Black ready: {String(!!room.players?.B?.ready)}</div></div></div>
 }
 
 function Game({room,setRoom,player}) {
   const [selectedHand,setSelectedHand]=useState("Q"), [selectedBoard,setSelectedBoard]=useState(null), [message,setMessage]=useState("");
   const [scrub,setScrub]=useState(null), [sound,setSound]=useState(true), [haptic,setHaptic]=useState(true);
   const [pan,setPan]=useState({x:0,y:0,z:1}); const drag=useRef(null);
-  const state=useMemo(()=>replay(room.state.settings, room.state.moves, scrub==null?room.state.moves.length:scrub),[room.state,scrub]);
-  const myColor=room.state.players.W?.id===player.id?"W":room.state.players.B?.id===player.id?"B":null;
-  const isMyTurn=myColor===state.turn && room.state.status==="playing" && scrub==null && !state.winner && !state.draw;
+  const state=useMemo(()=>replay(room.settings, room.moves, scrub==null?room.moves.length:scrub),[room,scrub]);
+  const myColor=room.players?.W?.id===player.id?"W":room.players?.B?.id===player.id?"B":null;
+  const isMyTurn=myColor===state.turn && room.status==="playing" && scrub==null && !state.winner && !state.draw;
   const placements=useMemo(()=>legalPlacements(state,state.turn),[state]);
   const moves=useMemo(()=>selectedBoard?legalMovesFrom(state,selectedBoard):[],[state,selectedBoard]);
   const highs=new Set(selectedBoard?moves:placements);
-  const lastMove=room.state.moves.at(-1); const lastTo=lastMove?.startsWith("p:")?lastMove.split(":")[2]:lastMove?.split(">")[1];
+  const lastMove=room.moves.at(-1); const lastTo=lastMove?.startsWith("p:")?lastMove.split(":")[2]:lastMove?.split(">")[1];
   useEffect(()=>subscribeRoom(room.code,(r)=>{setRoom(r); setScrub(null)}),[room.code]);
-  useEffect(()=>{ if(state.winner||state.draw||room.state.status==="draw"||room.state.status==="resigned") playSound(sound); },[state.winner,state.draw,room.state.status]);
-  const pieces=Object.fromEntries(Object.entries(ALL_PIECES).filter(([id,def])=>!def.expansion || room.state.settings.expansions[def.expansion]));
+  useEffect(()=>{ if(state.winner||state.draw||room.status==="draw"||room.status==="resigned") playSound(sound); },[state.winner,state.draw,room.status]);
+  const pieces=Object.fromEntries(Object.entries(ALL_PIECES).filter(([id,def])=>!def.expansion || room.settings?.expansions?.[def.expansion]));
   async function cellClick(key0){
     if(!isMyTurn){ setMessage(scrub!=null?"Exit replay to move.":"Waiting for opponent."); return; }
     try{
@@ -82,7 +83,7 @@ function Game({room,setRoom,player}) {
   if(cells.length===0) cells.push("0,0");
   const pts=cells.map(p).map(({q,r})=>xy(q,r)); const minX=Math.min(...pts.map(x=>x.x))-120, maxX=Math.max(...pts.map(x=>x.x))+120, minY=Math.min(...pts.map(x=>x.y))-120, maxY=Math.max(...pts.map(x=>x.y))+120;
   async function doRematch(){ setRoom(await rematch(room.code)); }
-  const finished = state.winner || state.draw || room.state.status==="draw" || room.state.status==="resigned";
+  const finished = state.winner || state.draw || room.status==="draw" || room.status==="resigned";
   return <div className="app">
     <div className="panel stack">
       <h1>Room {room.code}</h1>
@@ -99,13 +100,13 @@ function Game({room,setRoom,player}) {
         <button className="btn secondary" onClick={async()=>setRoom(await offerDraw(room.code,player.id))}>Offer draw</button>
         <button className="btn danger" onClick={async()=>setRoom(await resign(room.code,player.id))}>Resign</button>
       </div>
-      {room.state.undoRequest && room.state.undoRequest.by!==player.id && <div className="panel"><b>Opponent requests undo</b><div className="row"><button className="btn" onClick={async()=>setRoom(await respondUndo(room.code,true))}>Approve</button><button className="btn secondary" onClick={async()=>setRoom(await respondUndo(room.code,false))}>Decline</button></div></div>}
-      {room.state.drawOffer && room.state.drawOffer.by!==player.id && <div className="panel"><b>Opponent offers draw</b><div className="row"><button className="btn" onClick={async()=>setRoom(await respondDraw(room.code,true))}>Accept</button><button className="btn secondary" onClick={async()=>setRoom(await respondDraw(room.code,false))}>Decline</button></div></div>}
-      <div><b>Replay</b><input className="slider" type="range" min="0" max={room.state.moves.length} value={scrub??room.state.moves.length} onChange={e=>setScrub(Number(e.target.value))}/><div className="muted">Turn {scrub??room.state.moves.length} / {room.state.moves.length}</div><button className="btn secondary" onClick={()=>setScrub(null)}>Return live</button></div>
+      {room.undo_request && room.undo_request.by!==player.id && <div className="panel"><b>Opponent requests undo</b><div className="row"><button className="btn" onClick={async()=>setRoom(await respondUndo(room.code,true))}>Approve</button><button className="btn secondary" onClick={async()=>setRoom(await respondUndo(room.code,false))}>Decline</button></div></div>}
+      {room.draw_offer && room.draw_offer.by!==player.id && <div className="panel"><b>Opponent offers draw</b><div className="row"><button className="btn" onClick={async()=>setRoom(await respondDraw(room.code,true))}>Accept</button><button className="btn secondary" onClick={async()=>setRoom(await respondDraw(room.code,false))}>Decline</button></div></div>}
+      <div><b>Replay</b><input className="slider" type="range" min="0" max={room.moves.length} value={scrub??room.moves.length} onChange={e=>setScrub(Number(e.target.value))}/><div className="muted">Turn {scrub??room.moves.length} / {room.moves.length}</div><button className="btn secondary" onClick={()=>setScrub(null)}>Return live</button></div>
     </div>
     <div className="panel boardWrap" onPointerDown={e=>{drag.current={x:e.clientX,y:e.clientY,pan}}} onPointerMove={e=>{if(drag.current)setPan({...pan,x:drag.current.pan.x+(e.clientX-drag.current.x),y:drag.current.pan.y+(e.clientY-drag.current.y)})}} onPointerUp={()=>drag.current=null} onWheel={e=>{e.preventDefault();setPan({...pan,z:Math.max(.55,Math.min(2.5,pan.z+(e.deltaY<0?.08:-.08)))})}}>
       {!isMyTurn && !finished && scrub==null && <div className="overlay"><div className="toast">Waiting for opponent</div></div>}
-      {finished && <div className="celebrate"><div className="card"><h1>{room.state.status==="draw"||state.draw?"Draw":`${state.winner||room.state.winner} wins!`}</h1><button className="btn" onClick={doRematch}>Rematch</button></div></div>}
+      {finished && <div className="celebrate"><div className="card"><h1>{room.status==="draw"||state.draw?"Draw":`${state.winner||room.winner} wins!`}</h1><button className="btn" onClick={doRematch}>Rematch</button></div></div>}
       <svg viewBox={`${minX-pan.x} ${minY-pan.y} ${(maxX-minX)/pan.z} ${(maxY-minY)/pan.z}`}>
         {cells.map(key0=>{ const {q,r}=p(key0), {x,y}=xy(q,r), st=state.board[key0], pc=top(st), type=pc?.[1], def=type&&ALL_PIECES[type], hi=highs.has(key0), selected=selectedBoard===key0, lm=lastTo===key0; const white=pc?.[0]==="W"; return <g key={key0} onClick={()=>cellClick(key0)} style={{cursor:"pointer"}}>
           <motion.polygon points={poly()} transform={`translate(${x},${y})`} initial={{scale:.9,opacity:0}} animate={{scale:1,opacity:1}} fill={pc?(white?"#f7efe0":"#201914"):(hi?(state.turn==="W"?"#fff1c4":"#6a5a4a"):"#2a211a")} stroke={selected?"#f6d37b":lm?"#7dd3fc":hi?(state.turn==="W"?"#f6d37b":"#d4a373"):"rgba(255,255,255,.22)"} strokeWidth={selected||lm?5:hi?3:1.5}/>
@@ -121,7 +122,7 @@ function App(){
   const [player,setPlayer]=useState(playerObj()), [settings,setSettings]=useState({expansions:{mosquito:true,ladybug:true,pillbug:true}}), [room,setRoom]=useState(null);
   useEffect(()=>{ const c=new URLSearchParams(location.search).get("room"); if(c&&hasSupabase) joinRoom(c,player).then(r=>{localStorage.setItem("ph_last_room",c); setRoom(r)}).catch(()=>{}); },[]);
   if(!room) return <Lobby settings={settings} setSettings={setSettings} player={player} setPlayer={setPlayer} setRoom={setRoom}/>;
-  if(room.state.status==="lobby") return <RoomLobby room={room} setRoom={setRoom} player={player}/>;
+  if(room.status==="lobby") return <RoomLobby room={room} setRoom={setRoom} player={player}/>;
   return <Game room={room} setRoom={setRoom} player={player}/>;
 }
 createRoot(document.getElementById("root")).render(<App/>);
